@@ -7,7 +7,7 @@
 ##
 ##   CHROMOTE_CHROME=<chrome-headless-shell> Rscript test_browser_suite.R [screenshot_dir]
 ##   (T2_API_URL names the service the app reads from (required: no file mode); T2_CONTACT_URL to show the contact form — it is never submitted here)
-## Against a RUNNING site instead of the local code:  T2_SITE_URL=https://www.fiveprime.org/T2T/
+## Against a RUNNING site instead of the local code:  T2_SITE_URL=https://www.fiveprime.org/T2/
 ## (then inputs are set but server values are read from the page only).
 suppressMessages({ library(shiny); library(shinytest2) })
 ok <- function(cond, msg) { cat(if (isTRUE(cond)) "  PASS " else "  FAIL ", msg, "\n"); if (!isTRUE(cond)) FAILS <<- FAILS + 1 }

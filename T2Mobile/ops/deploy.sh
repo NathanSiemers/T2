@@ -11,7 +11,7 @@
 ##                                    hard links to the served files (same inodes, never written);
 ##                                    each named file is copied from the repo's datasets/ under a
 ##                                    .staging name, byte-compared, quick_checked, renamed into place
-##   ops/deploy.sh data <dir>         point t2api, shiny-t2t and the pool at a NEW data directory
+##   ops/deploy.sh data <dir>         point t2api, shiny-t2 and the pool at a NEW data directory
 ##                                    (never a write to a served file; the directory must hold
 ##                                    tcga.db and datasets/ with the dataset_meta keys applied)
 ##   ops/deploy.sh code              pull main into the served checkout, restart T2T and the pool
@@ -25,7 +25,7 @@
 ##   ops/deploy.sh rollback-service   the previous t2api image back
 ##   ops/deploy.sh rollback-nginx     the pre-change site config back into the container
 ##
-## Where things are: /scratch/Docker/ShinyPublic (compose: shiny-t2t, shiny-t2tc pool, haproxy,
+## Where things are: /scratch/Docker/ShinyPublic (compose: shiny-t2 single instance, shiny-t2-pool, haproxy-t2,
 ## t2api; scripts/deploy.sh, scripts/pool.sh), /scratch/Docker/Nginx (the site config, built into
 ## the image at /etc/nginx/conf.d/nginx.conf; the top-level /etc/nginx/nginx.conf is the image's
 ## stock file and is never replaced), /scratch/shinyusb/T2T (the served checkout, on main).
@@ -92,18 +92,18 @@ data)
         sed -i 's|"-tcga", "/data/tcga.db", ||' "$PUB/docker-compose.yml"
     fi
     grep -n "T2-data-" "$PUB/docker-compose.yml"
-    (cd "$PUB" && docker compose up -d t2api t2api-web shiny-t2t shiny-t2tc)
-    echo "rollback: cp $PUB/docker-compose.yml.pre-data-$stamp $PUB/docker-compose.yml && (cd $PUB && docker compose up -d t2api t2api-web shiny-t2t shiny-t2tc)" ;;
+    (cd "$PUB" && docker compose up -d t2api t2api-web shiny-t2 shiny-t2-pool)
+    echo "rollback: cp $PUB/docker-compose.yml.pre-data-$stamp $PUB/docker-compose.yml && (cd $PUB && docker compose up -d t2api t2api-web shiny-t2 shiny-t2-pool)" ;;
 code)
     cd /scratch/shinyusb/T2T && git fetch -q origin && git checkout -q main && git pull -q --ff-only && git log --oneline -1
-    "$PUB/scripts/deploy.sh" T2T ;;
+    "$PUB/scripts/deploy.sh" T2 ;;
 nginx)
     cd "$NGX"
     docker run --rm --entrypoint cat nginx-nginx /etc/nginx/conf.d/nginx.conf > "nginx.conf.pre-$stamp"   # what the container was built with
     docker run --rm -v "$PWD/nginx.conf:/etc/nginx/conf.d/nginx.conf:ro" -v "$PWD/data/certs:/etc/nginx/certs:ro" --entrypoint nginx nginx-nginx -t
     docker cp nginx.conf nginx-nginx-1:/etc/nginx/conf.d/nginx.conf
     docker exec nginx-nginx-1 nginx -t && docker exec nginx-nginx-1 nginx -s reload
-    for u in https://www.fiveprime.org/T2/ https://fiveprime.org/T2/ https://www.fiveprime.org/T2T/ https://www.fiveprime.org/api/t2/healthz; do
+    for u in https://www.fiveprime.org/T2/ https://fiveprime.org/T2/ https://www.fiveprime.org/api/t2/healthz; do
         printf '%-40s ' "$u"; curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' "$u"; done
     echo "rollback: $0 rollback-nginx   (uses nginx.conf.pre-$stamp)";;
 nginx-rebuild)
@@ -111,10 +111,10 @@ nginx-rebuild)
 pool-restart)
     "$PUB/scripts/pool.sh" restart ;;
 status)
-    docker ps --format '{{.Names}}\t{{.Status}}' | grep -E 'shiny-t2|haproxy-t2tc|t2api|nginx' | sort
-    printf 'served T2T code: '; git -C /scratch/shinyusb/T2T log --oneline -1
+    docker ps --format '{{.Names}}\t{{.Status}}' | grep -E 'shiny-t2|haproxy-t2|t2api|nginx' | sort
+    printf 'served T2 code:  '; git -C /scratch/shinyusb/T2T log --oneline -1
     printf 'data directory:  '; grep -o '/scratch/shinyusb/T2-data-[0-9]*' "$PUB/docker-compose.yml" | sort -u | tr '\n' ' '; echo
-    for u in https://fiveprime.org/T2/ https://www.fiveprime.org/T2T/ https://www.fiveprime.org/T2Tc/ https://www.fiveprime.org/api/t2/healthz; do
+    for u in https://fiveprime.org/T2/ https://www.fiveprime.org/api/t2/healthz; do
         printf '%-40s ' "$u"; curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' "$u"; done ;;
 check)
     ## screenshots: the host directory below is /home/rstudio/R/T2-devdata/... inside the container
@@ -151,24 +151,24 @@ fix-links)   ## the served checkout reaches the databases through two symlinks t
              ## containers to the data mount (/srv/shiny-server/T2/ = the T2-data directory); on the host
              ## they look stale (they point into the archived T2 directory) -- never remove them
     cd /scratch/shinyusb/T2T && ln -sfn ../T2/tcga.db tcga.db && ln -sfn ../T2/datasets datasets && ls -la tcga.db datasets
-    docker exec shinypublic-shiny-t2tc-1 ls -la /srv/shiny-server/T2T/tcga.db /srv/shiny-server/T2T/datasets/ | head -3 ;;
+    docker exec shinypublic-shiny-t2-pool-1 ls -la /srv/shiny-server/T2/tcga.db /srv/shiny-server/T2/datasets/ | head -3 ;;
 api-mode)    ## the sites read through the service instead of the database files
-             ##   api-mode canary   shiny-t2t only (serves nobody since /T2T/ redirects; test it on 127.0.0.1:3857/T2T/)
-             ##   api-mode pool     the T2Tc pool (= the public /T2/)
+             ##   api-mode canary   shiny-t2 only (the single instance; test it on 127.0.0.1:3857/T2/)
+             ##   api-mode pool     the pool (= the public /T2/)
              ##   api-mode off      back to the files (restores the backup of the compose file)
     cd "$PUB"; what=${2:?usage: deploy.sh api-mode canary|pool|off}
     case $what in
     off)  last=$(ls -t docker-compose.yml.pre-apimode-* 2>/dev/null | head -1); [ -n "$last" ] || { echo "no backup"; exit 1; }
           ## (the OLDEST backup is the file-mode one; after canary+pool there are two)
           last=$(ls -tr docker-compose.yml.pre-apimode-* | head -1)
-          cp "$last" docker-compose.yml && docker compose up -d shiny-t2t shiny-t2tc && echo "restored $last" ;;
+          cp "$last" docker-compose.yml && docker compose up -d shiny-t2 shiny-t2-pool && echo "restored $last" ;;
     canary|pool)
-          svc=shiny-t2t; [ "$what" = pool ] && svc=shiny-t2tc
+          svc=shiny-t2; [ "$what" = pool ] && svc=shiny-t2-pool
           ## Shiny Server starts its R workers with its own environment: a compose `environment:`
           ## never reaches the app. R reads Renviron.site at start-up, so the image's own file plus
           ## the two variables is mounted over it (a file mount over an existing file works on the
           ## read-only root; a new file in the read-only checkout or home does not)
-          { docker run --rm --entrypoint cat shinyt2t:2026.10 /usr/local/lib/R/etc/Renviron.site
+          { docker run --rm --entrypoint cat shinyt2:2026.10 /usr/local/lib/R/etc/Renviron.site
             printf '## api-mode (ops/deploy.sh): the data layer is the t2api service\nT2_API_URL=http://t2api:8080\nT2_CONTACT_URL=http://t2api:8080/v1/contact\n'; } > conf/t2-api-mode.Renviron.site
           cp docker-compose.yml "docker-compose.yml.pre-apimode-$stamp"
           python3 - "$svc" <<'PY'
@@ -192,7 +192,7 @@ open('docker-compose.yml', 'w').write(c.replace(block, new, 1)); print(svc + ': 
 PY
           docker compose config --quiet && docker compose up -d "$svc"
           sleep 25
-          if [ "$what" = canary ]; then curl -s -o /dev/null -w 'canary http://127.0.0.1:3857/T2T/ -> %{http_code}\n' http://127.0.0.1:3857/T2T/
+          if [ "$what" = canary ]; then curl -s -o /dev/null -w 'canary http://127.0.0.1:3857/T2/ -> %{http_code}\n' http://127.0.0.1:3857/T2/
           else curl -s -o /dev/null -w 'https://www.fiveprime.org/T2/ -> %{http_code}\n' https://www.fiveprime.org/T2/; fi
           echo "rollback: $0 api-mode off" ;;
     esac ;;

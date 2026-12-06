@@ -14,7 +14,7 @@
 ##   (browser-files is obsolete: the Shiny app is an api client only, DATASET-CONTRACT.md 2026-10-19; use browser-service)
 ##   ops/test.sh browser-service     the Chrome suite on the local code, over the dev service
 ##   ops/test.sh browser-live        the Chrome suite against https://www.fiveprime.org/T2/ (page reads only)
-##   ops/test.sh browser-canary      the Chrome suite against shiny-t2t on 127.0.0.1:3857/T2T/
+##   ops/test.sh browser-canary      the Chrome suite against shiny-t2 on 127.0.0.1:3857/T2/
 ##   ops/test.sh fuzz                the API fuzzer, the abuse block, the Shiny input-channel fuzzer, the contact test
 ##   ops/test.sh swift               the T2Kit package tests on Linux
 ##   ops/test.sh ios [device]        the UI suite on the Mac simulator against the dev service (tunnel + sim_matrix)
@@ -58,7 +58,7 @@ browser-service) say browser-service; d=$(shots shiny-service)
 browser-live)    say browser-live; d=$(shots shiny-live)
     docker run --rm --network shinypublic -u rstudio -v /scratch/nathan/R:/home/rstudio/R -w /home/rstudio/R/T2 -e NOT_CRAN=true -e CHROMOTE_CHROME=$CHROME -e T2_SITE_URL=https://www.fiveprime.org/T2/ ${T2_LIVE_CONTACT:+-e T2_CONTACT_URL=$T2_LIVE_CONTACT} --entrypoint Rscript rstudio:2026.03 test_browser_suite.R "$d" > "$LOGDIR/browser-live.log" 2>&1; verdict "$LOGDIR/browser-live.log" 1 ;;
 browser-canary)  say browser-canary; d=$(shots shiny-canary)
-    docker run --rm --network host -u rstudio -v /scratch/nathan/R:/home/rstudio/R -w /home/rstudio/R/T2 -e NOT_CRAN=true -e CHROMOTE_CHROME=$CHROME -e T2_SITE_URL=http://127.0.0.1:3857/T2T/ -e T2_CONTACT_URL=http://t2api:8080/v1/contact --entrypoint Rscript rstudio:2026.03 test_browser_suite.R "$d" > "$LOGDIR/browser-canary.log" 2>&1; verdict "$LOGDIR/browser-canary.log" 1 ;;
+    docker run --rm --network host -u rstudio -v /scratch/nathan/R:/home/rstudio/R -w /home/rstudio/R/T2 -e NOT_CRAN=true -e CHROMOTE_CHROME=$CHROME -e T2_SITE_URL=http://127.0.0.1:3857/T2/ -e T2_CONTACT_URL=http://t2api:8080/v1/contact --entrypoint Rscript rstudio:2026.03 test_browser_suite.R "$d" > "$LOGDIR/browser-canary.log" 2>&1; verdict "$LOGDIR/browser-canary.log" 1 ;;
 fuzz)    say fuzz-api; (cd $REPO/T2Mobile/service && T2API_BASE=http://127.0.0.1:3861 ./fuzz.sh) > "$LOGDIR/fuzz-api.log" 2>&1; tail -1 "$LOGDIR/fuzz-api.log"
          say abuse; (cd $REPO/T2Mobile/service && T2API_NET=t2api-dev T2API_HOST=t2api-dev T2API_PORT=3861 T2_CODE=$REPO T2_DB=$DEV ./test.sh abuse) > "$LOGDIR/abuse.log" 2>&1; printf '%s PASS, %s FAIL\n' "$(grep -c PASS "$LOGDIR/abuse.log")" "$(grep -c FAIL "$LOGDIR/abuse.log")"
          say fuzz-shiny; rapi test_shiny_fuzz.R > "$LOGDIR/fuzz-shiny.log" 2>&1; verdict "$LOGDIR/fuzz-shiny.log" 1
